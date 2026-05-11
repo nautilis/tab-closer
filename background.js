@@ -103,6 +103,10 @@ async function scheduleAlarm() {
   await chrome.alarms.create('tab-closer-check', { periodInMinutes: period });
 }
 
+function notifyKeepStatus(tabId, kept) {
+  chrome.tabs.sendMessage(tabId, { type: 'keepStatusChanged', kept }).catch(() => {});
+}
+
 async function openFavorites() {
   const favs = await getFavorites();
   const urls = sortFavoriteEntries(Object.entries(favs))
@@ -114,6 +118,7 @@ async function openFavorites() {
   const existingUrls = new Set(existing.map(t => t.url).filter(Boolean));
 
   const keep = await getKeepTabs();
+  const newKeptTabIds = [];
   let opened = 0;
   let skipped = 0;
   for (const url of urls) {
@@ -121,12 +126,16 @@ async function openFavorites() {
     try {
       const tab = await chrome.tabs.create({ url, active: false });
       keep[`id:${tab.id}`] = { title: tab.title || '', url, addedAt: Date.now() };
+      newKeptTabIds.push(tab.id);
       opened++;
     } catch (e) {
       console.warn('open favorite failed', url, e);
     }
   }
-  if (opened > 0) await setKeepTabs(keep);
+  if (opened > 0) {
+    await setKeepTabs(keep);
+    for (const id of newKeptTabIds) notifyKeepStatus(id, true);
+  }
   return { opened, skipped };
 }
 
@@ -230,7 +239,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       switch (msg?.type) {
@@ -254,7 +263,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             keep[idKey] = { title: tab.title || '', url: tab.url || '', addedAt: Date.now() };
           }
           await setKeepTabs(keep);
+          notifyKeepStatus(tab.id, !wasKept);
           sendResponse({ ok: true, kept: !wasKept, tab });
+          break;
+        }
+        case 'getKeepStatus': {
+          const tabId = sender?.tab?.id;
+          if (tabId == null) { sendResponse({ ok: false, error: 'no tab in sender' }); break; }
+          const keep = await getKeepTabs();
+          sendResponse({ ok: true, kept: !!keep[`id:${tabId}`] });
           break;
         }
         case 'getFavorites':
