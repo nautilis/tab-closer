@@ -32,6 +32,10 @@
           <input type="checkbox" id="keepActiveTab" />
           <span>每个窗口当前激活的 tab 不关闭</span>
         </label>
+        <label class="checkbox">
+          <input type="checkbox" id="autoOpenOnStartup" />
+          <span>Chrome 启动时自动打开全部收藏</span>
+        </label>
         <div class="actions">
           <button type="submit">保存</button>
           <button type="button" id="check-now">立即执行检查</button>
@@ -41,9 +45,13 @@
     </section>
 
     <section class="card">
-      <h2>永久保留列表</h2>
-      <p class="hint">下方列出当前所有被标记为永久保留的 tab / URL。可在弹出窗口将当前 tab 加入或移除。</p>
-      <ul id="keep-list" class="keep-list"></ul>
+      <h2>收藏列表</h2>
+      <p class="hint">收藏是按 URL 持久化的；点击「打开全部收藏」会一次性打开所有收藏，并自动给新开的 tab 标记为永久保留。</p>
+      <div class="actions">
+        <button type="button" id="open-favorites">打开全部收藏</button>
+        <span id="open-status" class="status"></span>
+      </div>
+      <ul id="favorites-list" class="keep-list"></ul>
     </section>
   </main>
   <script src="options.js"></script>

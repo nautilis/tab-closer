@@ -152,3 +152,17 @@ form label.checkbox > span {
   background: transparent;
   padding: 0;
 }
+.keep-list .body { flex: 1; min-width: 0; }
+.keep-list .controls {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.keep-list .controls button {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.keep-list .controls button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

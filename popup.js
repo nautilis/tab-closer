@@ -16,7 +16,7 @@ function formatDuration(ms) {
 async function refresh() {
   const res = await send({ type: 'getStatus' });
   if (!res?.ok) return;
-  const { tab, lastActive, kept, settings } = res.data;
+  const { tab, lastActive, kept, favorited, settings } = res.data;
   document.getElementById('tab-title').textContent = tab?.title || '(无标题)';
   document.getElementById('tab-url').textContent = tab?.url || '';
 
@@ -27,7 +27,7 @@ async function refresh() {
 
   meta.innerHTML = '';
   const items = [
-    `状态：${kept ? '已永久保留 ✅' : '受自动关闭管理'}`,
+    `状态：${kept ? '已永久保留 ✅' : '受自动关闭管理'}${favorited ? ' · 已收藏 ⭐' : ''}`,
     `不活跃时长：${formatDuration(idleMs)}`,
     `配置上限：${settings.inactiveMinutes} 分钟`,
     kept ? '' : `剩余：${remain != null && remain > 0 ? formatDuration(remain) : '随时可能关闭'}`
@@ -38,18 +38,43 @@ async function refresh() {
     meta.appendChild(div);
   }
 
-  const keepBtn = document.getElementById('keep-id');
-  keepBtn.textContent = kept ? '取消永久保留' : '永久保留此 Tab';
+  document.getElementById('keep-id').textContent = kept ? '取消永久保留' : '永久保留此 Tab';
+  document.getElementById('favorite').textContent = favorited ? '取消收藏' : '收藏此 URL';
 }
 
 document.getElementById('keep-id').addEventListener('click', async () => {
-  await send({ type: 'toggleKeepCurrentTab', mode: 'id' });
+  await send({ type: 'toggleKeepCurrentTab' });
   refresh();
 });
 
-document.getElementById('keep-url').addEventListener('click', async () => {
-  await send({ type: 'toggleKeepCurrentTab', mode: 'url' });
+document.getElementById('favorite').addEventListener('click', async () => {
+  const res = await send({ type: 'toggleFavoriteCurrentTab' });
+  if (!res?.ok) {
+    const btn = document.getElementById('favorite');
+    const original = btn.textContent;
+    btn.textContent = res?.error || '收藏失败';
+    setTimeout(() => { btn.textContent = original; }, 2000);
+    return;
+  }
   refresh();
+});
+
+document.getElementById('open-favorites').addEventListener('click', async () => {
+  const btn = document.getElementById('open-favorites');
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '打开中…';
+  const res = await send({ type: 'openFavorites' });
+  if (res?.ok) {
+    const { opened, skipped } = res.data || {};
+    btn.textContent = `已打开 ${opened}，跳过 ${skipped}`;
+  } else {
+    btn.textContent = '打开失败：' + (res?.error || '未知');
+  }
+  setTimeout(() => {
+    btn.textContent = original;
+    btn.disabled = false;
+  }, 2500);
 });
 
 document.getElementById('check-now').addEventListener('click', async () => {

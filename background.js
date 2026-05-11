@@ -3,13 +3,15 @@ const DEFAULTS = {
   checkIntervalMinutes: 1,
   pinnedAlwaysKeep: true,
   audibleAlwaysKeep: true,
-  keepActiveTab: true
+  keepActiveTab: true,
+  autoOpenOnStartup: false
 };
 
 const STORAGE_KEYS = {
   settings: 'settings',
   lastActive: 'lastActive',
-  keepTabs: 'keepTabs'
+  keepTabs: 'keepTabs',
+  favorites: 'favorites'
 };
 
 async function getSettings() {
@@ -41,17 +43,42 @@ async function setKeepTabs(map) {
   await chrome.storage.local.set({ [STORAGE_KEYS.keepTabs]: map });
 }
 
-function tabKey(tab) {
-  return tab.url || tab.pendingUrl || '';
+async function getFavorites() {
+  const data = await chrome.storage.local.get(STORAGE_KEYS.favorites);
+  return data[STORAGE_KEYS.favorites] || {};
+}
+
+async function setFavorites(map) {
+  await chrome.storage.local.set({ [STORAGE_KEYS.favorites]: map });
+}
+
+function sortFavoriteEntries(entries) {
+  return entries.slice().sort((a, b) => {
+    const oa = a[1].order ?? Number.MAX_SAFE_INTEGER;
+    const ob = b[1].order ?? Number.MAX_SAFE_INTEGER;
+    if (oa !== ob) return oa - ob;
+    return (a[1].addedAt || 0) - (b[1].addedAt || 0);
+  });
+}
+
+function nextFavoriteOrder(favs) {
+  let max = -1;
+  for (const f of Object.values(favs)) {
+    if (typeof f.order === 'number' && f.order > max) max = f.order;
+  }
+  return max + 1;
 }
 
 async function isTabKept(tab) {
   if (!tab) return false;
   const keep = await getKeepTabs();
-  if (keep[`id:${tab.id}`]) return true;
-  const url = tabKey(tab);
-  if (url && keep[`url:${url}`]) return true;
-  return false;
+  return !!keep[`id:${tab.id}`];
+}
+
+async function isTabFavorited(tab) {
+  if (!tab || !tab.url) return false;
+  const favs = await getFavorites();
+  return !!favs[tab.url];
 }
 
 async function initLastActiveForAllTabs() {
@@ -76,6 +103,33 @@ async function scheduleAlarm() {
   await chrome.alarms.create('tab-closer-check', { periodInMinutes: period });
 }
 
+async function openFavorites() {
+  const favs = await getFavorites();
+  const urls = sortFavoriteEntries(Object.entries(favs))
+    .map(([, f]) => f?.url)
+    .filter(u => u && /^https?:\/\//i.test(u));
+  if (!urls.length) return { opened: 0, skipped: 0 };
+
+  const existing = await chrome.tabs.query({});
+  const existingUrls = new Set(existing.map(t => t.url).filter(Boolean));
+
+  const keep = await getKeepTabs();
+  let opened = 0;
+  let skipped = 0;
+  for (const url of urls) {
+    if (existingUrls.has(url)) { skipped++; continue; }
+    try {
+      const tab = await chrome.tabs.create({ url, active: false });
+      keep[`id:${tab.id}`] = { title: tab.title || '', url, addedAt: Date.now() };
+      opened++;
+    } catch (e) {
+      console.warn('open favorite failed', url, e);
+    }
+  }
+  if (opened > 0) await setKeepTabs(keep);
+  return { opened, skipped };
+}
+
 async function checkAndClose() {
   const settings = await getSettings();
   const inactiveMs = Math.max(1, Number(settings.inactiveMinutes) || 60) * 60 * 1000;
@@ -95,8 +149,6 @@ async function checkAndClose() {
     if (settings.audibleAlwaysKeep && t.audible) continue;
     if (settings.keepActiveTab && activeByWindow.has(t.id)) continue;
     if (keep[`id:${t.id}`]) continue;
-    const url = tabKey(t);
-    if (url && keep[`url:${url}`]) continue;
 
     let last = map[t.id];
     if (last == null) {
@@ -127,6 +179,10 @@ chrome.runtime.onInstalled.addListener(async () => {
 chrome.runtime.onStartup.addListener(async () => {
   await initLastActiveForAllTabs();
   await scheduleAlarm();
+  const settings = await getSettings();
+  if (settings.autoOpenOnStartup) {
+    await openFavorites();
+  }
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -186,38 +242,69 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           await scheduleAlarm();
           sendResponse({ ok: true });
           break;
-        case 'getKeepTabs':
-          sendResponse({ ok: true, data: await getKeepTabs() });
-          break;
         case 'toggleKeepCurrentTab': {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           if (!tab) { sendResponse({ ok: false, error: 'no active tab' }); break; }
           const keep = await getKeepTabs();
           const idKey = `id:${tab.id}`;
-          const urlKey = tab.url ? `url:${tab.url}` : null;
-          const wasKept = keep[idKey] || (urlKey && keep[urlKey]);
+          const wasKept = !!keep[idKey];
           if (wasKept) {
             delete keep[idKey];
-            if (urlKey) delete keep[urlKey];
           } else {
-            if (msg.mode === 'url' && urlKey) {
-              keep[urlKey] = { title: tab.title || '', url: tab.url, addedAt: Date.now() };
-            } else {
-              keep[idKey] = { title: tab.title || '', url: tab.url || '', addedAt: Date.now() };
-            }
+            keep[idKey] = { title: tab.title || '', url: tab.url || '', addedAt: Date.now() };
           }
           await setKeepTabs(keep);
           sendResponse({ ok: true, kept: !wasKept, tab });
           break;
         }
-        case 'removeKeepEntry':
-          {
-            const keep = await getKeepTabs();
-            delete keep[msg.key];
-            await setKeepTabs(keep);
-            sendResponse({ ok: true });
-          }
+        case 'getFavorites':
+          sendResponse({ ok: true, data: await getFavorites() });
           break;
+        case 'toggleFavoriteCurrentTab': {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          if (!tab || !tab.url) { sendResponse({ ok: false, error: '当前 tab 没有 URL' }); break; }
+          if (!/^https?:\/\//i.test(tab.url)) {
+            sendResponse({ ok: false, error: '只能收藏 http(s) URL' });
+            break;
+          }
+          const favs = await getFavorites();
+          const wasFav = !!favs[tab.url];
+          if (wasFav) {
+            delete favs[tab.url];
+          } else {
+            favs[tab.url] = {
+              title: tab.title || '',
+              url: tab.url,
+              addedAt: Date.now(),
+              order: nextFavoriteOrder(favs)
+            };
+          }
+          await setFavorites(favs);
+          sendResponse({ ok: true, favorited: !wasFav, tab });
+          break;
+        }
+        case 'removeFavorite': {
+          const favs = await getFavorites();
+          delete favs[msg.url];
+          await setFavorites(favs);
+          sendResponse({ ok: true });
+          break;
+        }
+        case 'reorderFavorites': {
+          const favs = await getFavorites();
+          const urls = Array.isArray(msg.urls) ? msg.urls : [];
+          urls.forEach((url, idx) => {
+            if (favs[url]) favs[url].order = idx;
+          });
+          await setFavorites(favs);
+          sendResponse({ ok: true });
+          break;
+        }
+        case 'openFavorites': {
+          const result = await openFavorites();
+          sendResponse({ ok: true, data: result });
+          break;
+        }
         case 'getStatus': {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           const map = await getLastActive();
@@ -228,6 +315,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
               tab,
               lastActive: tab ? map[tab.id] : null,
               kept: tab ? await isTabKept(tab) : false,
+              favorited: tab ? await isTabFavorited(tab) : false,
               settings
             }
           });
