@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Tab Auto Closer",
+  "version": "1.0.0",
+  "description": "自动记录 tab 最后活跃时间，超过设定不活跃时长自动关闭，支持永久保留指定 tab。",
+  "permissions": [
+    "tabs",
+    "storage",
+    "alarms"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Tab Auto Closer"
+  },
+  "options_page": "options.html"
+}

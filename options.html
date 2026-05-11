@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Tab Auto Closer 设置</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="options">
+  <main>
+    <h1>Tab Auto Closer 设置</h1>
+
+    <section class="card">
+      <h2>自动关闭策略</h2>
+      <form id="settings-form">
+        <label>
+          <span>不活跃自动关闭时长（分钟）</span>
+          <input type="number" id="inactiveMinutes" min="1" step="1" required />
+        </label>
+        <label>
+          <span>后台检查间隔（分钟，最小 0.5）</span>
+          <input type="number" id="checkIntervalMinutes" min="0.5" step="0.5" required />
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" id="pinnedAlwaysKeep" />
+          <span>固定的 tab 永远不关闭</span>
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" id="audibleAlwaysKeep" />
+          <span>正在发声的 tab 不关闭</span>
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" id="keepActiveTab" />
+          <span>每个窗口当前激活的 tab 不关闭</span>
+        </label>
+        <div class="actions">
+          <button type="submit">保存</button>
+          <button type="button" id="check-now">立即执行检查</button>
+          <span id="save-status" class="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>永久保留列表</h2>
+      <p class="hint">下方列出当前所有被标记为永久保留的 tab / URL。可在弹出窗口将当前 tab 加入或移除。</p>
+      <ul id="keep-list" class="keep-list"></ul>
+    </section>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>
